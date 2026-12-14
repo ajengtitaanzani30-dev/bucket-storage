@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>Bucket Storage</title>
+<meta name="claude:search" content="Aplikasi simulasi Bucket Storage untuk institusi pendidikan. Pengguna membuat dan menghapus bucket, membuat folder, mengunggah file lewat tombol atau drag and drop, dan mencari file berdasarkan nama. Tampilan bersih bergaya konsol cloud storage seperti Amazon S3.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#eef1f0;--side:#fff;--card:#fff;--tx:#1d2b27;--mut:#6b7a75;--bd:#dfe5e2;--pri:#0b7a62;--priS:#e1f1ec;--dng:#c0392b;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#141a18;--side:#1b2321;--card:#1b2321;--tx:#e6eeeb;--mut:#93a39d;--bd:#2c3835;--pri:#2fb594;--priS:#1f3a33;--dng:#ff7b6b}}
+:root[data-theme="dark"]{--bg:#141a18;--side:#1b2321;--card:#1b2321;--tx:#e6eeeb;--mut:#93a39d;--bd:#2c3835;--pri:#2fb594;--priS:#1f3a33;--dng:#ff7b6b}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:14px system-ui,-apple-system,"Segoe UI",sans-serif}
+.app{display:flex;min-height:100vh}
+aside{width:230px;background:var(--side);border-right:1px solid var(--bd);padding:16px;display:flex;flex-direction:column;gap:10px}
+aside h1{font-size:16px;margin:0}
+button,input{font:inherit;color:inherit}
+.btn{border:1px solid var(--bd);background:var(--card);padding:7px 12px;border-radius:7px;cursor:pointer}
+.btn.pri{background:var(--pri);border-color:var(--pri);color:#fff}
+.btn.dng{color:var(--dng)}
+.bk{display:flex;justify-content:space-between;padding:8px 10px;border-radius:7px;cursor:pointer;font-size:13px}
+.bk:hover{background:var(--bg)}.bk.on{background:var(--priS);color:var(--pri);font-weight:600}
+.bk span:last-child{color:var(--mut);font-size:12px}
+.foot{margin-top:auto;font-size:12px;color:var(--mut)}
+main{flex:1;padding:18px;min-width:0}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}
+.bar h2{margin:0;font-size:16px;color:var(--pri);flex:1;min-width:140px}
+.bar input{border:1px solid var(--bd);background:var(--card);padding:7px 10px;border-radius:7px;width:200px}
+.drop{border:1.5px dashed var(--bd);border-radius:10px;padding:12px;text-align:center;color:var(--mut);margin-bottom:12px}
+.drop.over{border-color:var(--pri);background:var(--priS);color:var(--pri)}
+.crumb{margin-bottom:8px;color:var(--mut)}.crumb a{color:var(--pri);cursor:pointer}
+.list{background:var(--card);border:1px solid var(--bd);border-radius:10px;overflow-x:auto}
+.row{display:grid;grid-template-columns:1fr 90px 150px;gap:8px;padding:10px 14px;border-bottom:1px solid var(--bd);align-items:center;min-width:420px}
+.row:last-child{border:0}.row.h{color:var(--mut);font-size:12px}
+.nm{cursor:pointer;word-break:break-all}.nm small{display:block;color:var(--mut)}
+.acts{display:flex;gap:6px;justify-content:flex-end}.acts button{padding:3px 8px;font-size:12px}
+.empty{padding:36px;text-align:center;color:var(--mut)}
+#msg{position:fixed;bottom:calc(16px + env(safe-area-inset-bottom,0px));left:50%;transform:translateX(-50%);background:var(--tx);color:var(--bg);padding:9px 16px;border-radius:8px;display:none}
+@media(max-width:700px){.app{flex-direction:column}aside{width:100%}}
+</style>
+</head>
+<body>
+<div class="app">
+<aside>
+ <h1>Bucket Storage</h1>
+ <button class="btn pri" id="nb">Buat bucket</button>
+ <div id="bks"></div>
+ <div class="foot" id="tot"></div>
+</aside>
+<main>
+ <div class="bar">
+  <h2 id="bt"></h2>
+  <input id="q" placeholder="Cari nama file...">
+  <button class="btn" id="nf">Folder baru</button>
+  <button class="btn pri" id="up">Unggah file</button>
+  <button class="btn dng" id="db">Hapus bucket</button>
+ </div>
+ <input type="file" id="fi" multiple hidden accept=".pdf,.docx,.xlsx,.jpg,.jpeg">
+ <div class="drop" id="dz"></div>
+ <div class="crumb" id="cr"></div>
+ <div class="list" id="ls"></div>
+</main>
+</div>
+<div id="msg"></div>
+<script>
+const KEY='bucket-storage-v1';
+const seed=()=>{const f=(b,arr)=>arr.map(x=>x.endsWith('/')?{p:x,s:0}:{p:x,s:Math.floor(40000+Math.random()*900000)});
+return{
+ 'bucket-akademik':f(0,['Data_Mahasiswa/','Data_Nilai/','Kartu_Rencana_Studi/','Transkrip_Nilai/','Data_Mahasiswa/data_mahasiswa_2026.xlsx','Data_Nilai/nilai_semester_gasal.xlsx','Kartu_Rencana_Studi/krs_si_semester5.pdf','Transkrip_Nilai/transkrip_nilai_angkatan2023.pdf']),
+ 'bucket-dosen':f(0,['Data_Dosen/','RPS/','Materi_Pengajaran/','Data_Dosen/data_dosen_si.xlsx','RPS/rps_cloud_computing.docx','Materi_Pengajaran/materi_pengajaran_cloud.pdf']),
+ 'bucket-materi':f(0,['Materi_Kuliah/','Modul_Praktikum/','Tugas_Mahasiswa/','Materi_Kuliah/pengantar_cloud_computing.pdf','Modul_Praktikum/modul_praktikum_bucket.docx','Tugas_Mahasiswa/rekap_tugas.xlsx']),
+ 'bucket-administrasi':f(0,['Surat_Menyurat/','Keuangan/','Inventaris/','Surat_Menyurat/surat_keputusan_dekan.pdf','Keuangan/laporan_keuangan_2026.xlsx','Inventaris/daftar_inventaris_lab.xlsx']),
+ 'bucket-arsip':f(0,['Arsip_2024/','Arsip_2025/','Arsip_Skripsi/','Arsip_2024/arsip_akademik_2024.pdf','Arsip_2025/arsip_akademik_2025.pdf','Arsip_Skripsi/daftar_skripsi.docx'])}};
+let D,cur='bucket-akademik',path='';
+try{D=JSON.parse(localStorage.getItem(KEY))}catch(e){}
+if(!D||!Object.keys(D).length)D=seed();
+if(!D[cur])cur=Object.keys(D)[0];
+const $=id=>document.getElementById(id);
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(D))}catch(e){}};
+const esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const fmt=n=>n<1024?n+' B':n<1048576?(n/1024).toFixed(1)+' KB':(n/1048576).toFixed(1)+' MB';
+const files=b=>(D[b]||[]).filter(i=>!i.p.endsWith('/'));
+let tm;const toast=t=>{const m=$('msg');m.textContent=t;m.style.display='block';clearTimeout(tm);tm=setTimeout(()=>m.style.display='none',2600)};
+let armed=false;
+function render(){
+ $('bks').innerHTML=Object.keys(D).map(b=>`<div class="bk ${b===cur?'on':''}" data-b="${esc(b)}"><span>${esc(b)}</span><span>${files(b).length}</span></div>`).join('');
+ const all=Object.keys(D).flatMap(files);
+ $('tot').textContent=`Total terpakai: ${fmt(all.reduce((a,f)=>a+f.s,0))} di ${Object.keys(D).length} bucket`;
+ $('bt').textContent=cur||'';
+ $('dz').innerHTML=cur?`Seret file ke sini untuk mengunggah ke <b>${esc(cur)}/${esc(path)}</b>`:'Belum ada bucket';
+ $('db').textContent=armed?'Yakin hapus?':'Hapus bucket';
+ const q=$('q').value.trim().toLowerCase();
+ const items=D[cur]||[];let rows=[];
+ if(q){
+  rows=files(cur).filter(f=>f.p.split('/').pop().toLowerCase().includes(q)).map(f=>({...f,name:f.p.split('/').pop(),sub:f.p.includes('/')?'di '+f.p.slice(0,f.p.lastIndexOf('/')+1):'di akar bucket'}));
+  $('cr').textContent=`Hasil pencarian "${$('q').value.trim()}": ${rows.length} file ditemukan`;
+ }else{
+  const parts=path.split('/').filter(Boolean);
+  $('cr').innerHTML=`<a data-go="">${esc(cur||'')}</a>`+parts.map((x,i)=>` / <a data-go="${esc(parts.slice(0,i+1).join('/')+'/')}">${esc(x)}</a>`).join('');
+  const seen=new Set();
+  items.forEach(i=>{
+   if(!i.p.startsWith(path)||i.p===path)return;
+   const rest=i.p.slice(path.length),seg=rest.split('/')[0];
+   if(rest.includes('/')){if(!seen.has(seg)){seen.add(seg);rows.push({p:path+seg+'/',name:seg,dir:1,s:0})}}
+   else rows.push({...i,name:seg});
+  });
+  rows.sort((a,b)=>(b.dir||0)-(a.dir||0)||a.name.localeCompare(b.name));
+ }
+ $('ls').innerHTML=rows.length?`<div class="row h"><div>Nama</div><div>Ukuran</div><div></div></div>`+rows.map(r=>`<div class="row"><div class="nm" ${r.dir?`data-go="${esc(r.p)}"`:''}>${r.dir?'📁 ':'📄 '}${esc(r.name)}${r.sub?`<small>${esc(r.sub)}</small>`:''}</div><div>${r.dir?'—':fmt(r.s)}</div><div class="acts">${r.dir?'':`<button class="btn" data-dl="${esc(r.p)}">Unduh</button>`}<button class="btn dng" data-del="${esc(r.p)}">Hapus</button></div></div>`).join(''):`<div class="empty">${q?'Tidak ada file yang cocok dengan kata kunci.':'Folder ini kosong. Unggah file atau buat folder baru.'}</div>`;
+}
+$('bks').onclick=e=>{const b=e.target.closest('.bk');if(b){cur=b.dataset.b;path='';armed=false;$('q').value='';render()}};
+document.addEventListener('click',e=>{
+ const g=e.target.closest('[data-go]');if(g){path=g.dataset.go;$('q').value='';render();return}
+ const d=e.target.closest('[data-del]');
+ if(d){const p=d.dataset.del;D[cur]=D[cur].filter(i=>!i.p.startsWith(p));save();toast('Dihapus: '+p);render();return}
+ const l=e.target.closest('[data-dl]');
+ if(l){const it=D[cur].find(i=>i.p===l.dataset.dl);const a=document.createElement('a');
+  a.href=it.d||URL.createObjectURL(new Blob(['File simulasi: '+it.p]));a.download=it.p.split('/').pop();a.click()}
+});
+$('nb').onclick=()=>{
+ let n=prompt?null:null;
+ const name=window.__nm||'';
+ const base='bucket-';let i=1;while(D[base+i])i++;
+ const v=$('q');
+ D[base+i]=[];cur=base+i;path='';save();toast('Bucket dibuat: '+cur);render();
+};
+$('db').onclick=()=>{
+ if(!cur)return;
+ if(!armed){armed=true;render();setTimeout(()=>{armed=false;render()},3000);return}
+ delete D[cur];armed=false;cur=Object.keys(D)[0]||'';path='';save();toast('Bucket dihapus');render();
+};
+$('nf').onclick=()=>{
+ if(!cur)return;
+ const n=$('q').value.trim().replace(/[^\w-]/g,'_');
+ if(!n){toast('Ketik nama folder di kolom cari, lalu klik Folder baru');return}
+ const p=path+n+'/';
+ if(D[cur].some(i=>i.p===p)){toast('Folder sudah ada');return}
+ D[cur].push({p,s:0});$('q').value='';save();toast('Folder dibuat: '+n);render();
+};
+$('up').onclick=()=>cur?$('fi').click():toast('Buat bucket dulu');
+const OK=/\.(pdf|docx|xlsx|jpe?g)$/i;
+function add(list){
+ if(!cur)return;
+ [...list].forEach(f=>{
+  if(!OK.test(f.name)){toast('Format ditolak: '+f.name+' (hanya PDF, DOCX, XLSX, JPG)');return}
+  const p=path+f.name;
+  const put=d=>{D[cur]=D[cur].filter(i=>i.p!==p);D[cur].push({p,s:f.size,d});save();render();toast('Terunggah: '+f.name)};
+  if(f.size<400000){const r=new FileReader();r.onload=()=>put(r.result);r.readAsDataURL(f)}else put(null);
+ });
+}
+$('fi').onchange=e=>{add(e.target.files);e.target.value=''};
+const dz=document.querySelector('main');
+['dragenter','dragover'].forEach(t=>dz.addEventListener(t,e=>{e.preventDefault();$('dz').classList.add('over')}));
+['dragleave','drop'].forEach(t=>dz.addEventListener(t,e=>{e.preventDefault();$('dz').classList.remove('over')}));
+dz.addEventListener('drop',e=>add(e.dataTransfer.files));
+$('q').oninput=render;
+render();
+</script>
+</body>
+</html>
