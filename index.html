@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Bucket Storage</title>
-<meta name="claude:search" content="Aplikasi simulasi Bucket Storage untuk institusi pendidikan. Pengguna membuat dan menghapus bucket, membuat folder, mengunggah file lewat tombol atau drag and drop, dan mencari file berdasarkan nama. Tampilan bersih bergaya konsol cloud storage seperti Amazon S3.">
+<meta name="claude:search" content="Aplikasi Bucket Storage untuk institusi pendidikan dengan backend serverless dan penyimpanan objek di cloud. Pengguna membuat dan menghapus bucket, membuat folder, mengunggah file lewat tombol atau drag and drop, dan mencari file berdasarkan nama. Tampilan bersih bergaya konsol cloud storage seperti Amazon S3.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <style>
 :root{--bg:#eef1f0;--side:#fff;--card:#fff;--tx:#1d2b27;--mut:#6b7a75;--bd:#dfe5e2;--pri:#0b7a62;--priS:#e1f1ec;--dng:#c0392b;
@@ -23,6 +23,7 @@ button,input{font:inherit;color:inherit}
 .bk:hover{background:var(--bg)}.bk.on{background:var(--priS);color:var(--pri);font-weight:600}
 .bk span:last-child{color:var(--mut);font-size:12px}
 .foot{margin-top:auto;font-size:12px;color:var(--mut)}
+.mode{font-size:11px;color:var(--mut);margin-top:6px}.mode b{color:var(--pri)}
 main{flex:1;padding:18px;min-width:0}
 .bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}
 .bar h2{margin:0;font-size:16px;color:var(--pri);flex:1;min-width:140px}
@@ -46,7 +47,7 @@ main{flex:1;padding:18px;min-width:0}
  <h1>Bucket Storage</h1>
  <button class="btn pri" id="nb">Buat bucket</button>
  <div id="bks"></div>
- <div class="foot" id="tot"></div>
+ <div class="foot"><div id="tot"></div><div class="mode" id="mode"></div></div>
 </aside>
 <main>
  <div class="bar">
@@ -65,24 +66,64 @@ main{flex:1;padding:18px;min-width:0}
 <div id="msg"></div>
 <script>
 const KEY='bucket-storage-v1';
-const seed=()=>{const f=(b,arr)=>arr.map(x=>x.endsWith('/')?{p:x,s:0}:{p:x,s:Math.floor(40000+Math.random()*900000)});
-return{
- 'bucket-akademik':f(0,['Data_Mahasiswa/','Data_Nilai/','Kartu_Rencana_Studi/','Transkrip_Nilai/','Data_Mahasiswa/data_mahasiswa_2026.xlsx','Data_Nilai/nilai_semester_gasal.xlsx','Kartu_Rencana_Studi/krs_si_semester5.pdf','Transkrip_Nilai/transkrip_nilai_angkatan2023.pdf']),
- 'bucket-dosen':f(0,['Data_Dosen/','RPS/','Materi_Pengajaran/','Data_Dosen/data_dosen_si.xlsx','RPS/rps_cloud_computing.docx','Materi_Pengajaran/materi_pengajaran_cloud.pdf']),
- 'bucket-materi':f(0,['Materi_Kuliah/','Modul_Praktikum/','Tugas_Mahasiswa/','Materi_Kuliah/pengantar_cloud_computing.pdf','Modul_Praktikum/modul_praktikum_bucket.docx','Tugas_Mahasiswa/rekap_tugas.xlsx']),
- 'bucket-administrasi':f(0,['Surat_Menyurat/','Keuangan/','Inventaris/','Surat_Menyurat/surat_keputusan_dekan.pdf','Keuangan/laporan_keuangan_2026.xlsx','Inventaris/daftar_inventaris_lab.xlsx']),
- 'bucket-arsip':f(0,['Arsip_2024/','Arsip_2025/','Arsip_Skripsi/','Arsip_2024/arsip_akademik_2024.pdf','Arsip_2025/arsip_akademik_2025.pdf','Arsip_Skripsi/daftar_skripsi.docx'])}};
-let D,cur='bucket-akademik',path='';
-try{D=JSON.parse(localStorage.getItem(KEY))}catch(e){}
-if(!D||!Object.keys(D).length)D=seed();
-if(!D[cur])cur=Object.keys(D)[0];
+const SEED={
+ 'bucket-akademik':['Data_Mahasiswa/','Data_Nilai/','Kartu_Rencana_Studi/','Transkrip_Nilai/','Data_Mahasiswa/data_mahasiswa_2026.xlsx','Data_Nilai/nilai_semester_gasal.xlsx','Kartu_Rencana_Studi/krs_si_semester5.pdf','Transkrip_Nilai/transkrip_nilai_angkatan2023.pdf'],
+ 'bucket-dosen':['Data_Dosen/','RPS/','Materi_Pengajaran/','Data_Dosen/data_dosen_si.xlsx','RPS/rps_cloud_computing.docx','Materi_Pengajaran/materi_pengajaran_cloud.pdf'],
+ 'bucket-materi':['Materi_Kuliah/','Modul_Praktikum/','Tugas_Mahasiswa/','Materi_Kuliah/pengantar_cloud_computing.pdf','Modul_Praktikum/modul_praktikum_bucket.docx','Tugas_Mahasiswa/rekap_tugas.xlsx'],
+ 'bucket-administrasi':['Surat_Menyurat/','Keuangan/','Inventaris/','Surat_Menyurat/surat_keputusan_dekan.pdf','Keuangan/laporan_keuangan_2026.xlsx','Inventaris/daftar_inventaris_lab.xlsx'],
+ 'bucket-arsip':['Arsip_2024/','Arsip_2025/','Arsip_Skripsi/','Arsip_2024/arsip_akademik_2024.pdf','Arsip_2025/arsip_akademik_2025.pdf','Arsip_Skripsi/daftar_skripsi.docx']};
+const MAXB=4*1024*1024; // batas unggah (sesuai batas body fungsi serverless)
+let MODE='local',D={},cur='',path='',armed=false;
 const $=id=>document.getElementById(id);
-const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(D))}catch(e){}};
 const esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const fmt=n=>n<1024?n+' B':n<1048576?(n/1024).toFixed(1)+' KB':(n/1048576).toFixed(1)+' MB';
 const files=b=>(D[b]||[]).filter(i=>!i.p.endsWith('/'));
 let tm;const toast=t=>{const m=$('msg');m.textContent=t;m.style.display='block';clearTimeout(tm);tm=setTimeout(()=>m.style.display='none',2600)};
-let armed=false;
+/* ---------- lapisan penyimpanan ---------- */
+const save=()=>{if(MODE==='local'){try{localStorage.setItem(KEY,JSON.stringify(D))}catch(e){}}};
+async function api(method,p,body){
+ const r=await fetch('/api/objects?path='+encodeURIComponent(p),{method,body,headers:body?{'content-type':'application/octet-stream'}:{}});
+ let j={};try{j=await r.json()}catch(e){}
+ if(!r.ok)throw new Error(j.error||('HTTP '+r.status));
+ return j;
+}
+const guard=async fn=>{try{await fn();return true}catch(e){toast('Gagal: '+e.message);return false}};
+function localSeed(){
+ const o={};for(const[b,a]of Object.entries(SEED))o[b]=a.map(x=>x.endsWith('/')?{p:x,s:0}:{p:x,s:Math.floor(40000+Math.random()*900000)});return o;
+}
+async function pool(jobs,n){let i=0;await Promise.all(Array.from({length:n},async()=>{while(i<jobs.length){const j=jobs[i++];await j()}}))}
+async function seedServer(){
+ toast('Menyiapkan data awal...');
+ const cache={};
+ const sample=async ext=>cache[ext]||(cache[ext]=await(await fetch('seed/sample.'+ext)).blob());
+ const jobs=[];
+ for(const[b,a]of Object.entries(SEED)){
+  jobs.push(()=>api('POST',b+'/.keep'));
+  a.forEach(x=>jobs.push(x.endsWith('/')?()=>api('POST',b+'/'+x+'.keep'):async()=>{
+   const e=x.split('.').pop().toLowerCase();await api('POST',b+'/'+x,await sample(e==='jpeg'?'jpg':e))}));
+ }
+ await pool(jobs,4);
+ await fetch('/api/buckets?action=seeded',{method:'POST'});
+}
+async function boot(){
+ $('ls').innerHTML='<div class="empty">Memuat data...</div>';
+ let note='';
+ try{
+  const r=await fetch('/api/buckets',{cache:'no-store'});
+  if(r.ok&&(r.headers.get('content-type')||'').includes('json')){
+   let j=await r.json();MODE='server';
+   if(!j.seeded){try{await seedServer();j=await(await fetch('/api/buckets',{cache:'no-store'})).json()}catch(e){toast('Data awal belum lengkap: '+e.message)}}
+   D=j.buckets||{};
+  }else{if(r.status===503)note=' (Blob Store belum terhubung)';throw 0}
+ }catch(e){
+  MODE='local';
+  try{D=JSON.parse(localStorage.getItem(KEY))}catch(x){}
+  if(!D||!Object.keys(D).length)D=localSeed();
+ }
+ $('mode').innerHTML=MODE==='server'?'<b>&#9679; Backend aktif</b> &middot; data tersimpan di server':'&#9675; Mode lokal'+esc(note)+' &middot; data hanya di browser ini';
+ cur=Object.keys(D)[0]||'';path='';render();
+}
+/* ---------- tampilan ---------- */
 function render(){
  $('bks').innerHTML=Object.keys(D).map(b=>`<div class="bk ${b===cur?'on':''}" data-b="${esc(b)}"><span>${esc(b)}</span><span>${files(b).length}</span></div>`).join('');
  const all=Object.keys(D).flatMap(files);
@@ -109,44 +150,54 @@ function render(){
  }
  $('ls').innerHTML=rows.length?`<div class="row h"><div>Nama</div><div>Ukuran</div><div></div></div>`+rows.map(r=>`<div class="row"><div class="nm" ${r.dir?`data-go="${esc(r.p)}"`:''}>${r.dir?'📁 ':'📄 '}${esc(r.name)}${r.sub?`<small>${esc(r.sub)}</small>`:''}</div><div>${r.dir?'—':fmt(r.s)}</div><div class="acts">${r.dir?'':`<button class="btn" data-dl="${esc(r.p)}">Unduh</button>`}<button class="btn dng" data-del="${esc(r.p)}">Hapus</button></div></div>`).join(''):`<div class="empty">${q?'Tidak ada file yang cocok dengan kata kunci.':'Folder ini kosong. Unggah file atau buat folder baru.'}</div>`;
 }
+/* ---------- aksi ---------- */
 $('bks').onclick=e=>{const b=e.target.closest('.bk');if(b){cur=b.dataset.b;path='';armed=false;$('q').value='';render()}};
-document.addEventListener('click',e=>{
+document.addEventListener('click',async e=>{
  const g=e.target.closest('[data-go]');if(g){path=g.dataset.go;$('q').value='';render();return}
  const d=e.target.closest('[data-del]');
- if(d){const p=d.dataset.del;D[cur]=D[cur].filter(i=>!i.p.startsWith(p));save();toast('Dihapus: '+p);render();return}
+ if(d){const p=d.dataset.del;
+  if(MODE==='server'&&!await guard(()=>api('DELETE',cur+'/'+p)))return;
+  D[cur]=D[cur].filter(i=>!i.p.startsWith(p));save();toast('Dihapus: '+p);render();return}
  const l=e.target.closest('[data-dl]');
  if(l){const it=D[cur].find(i=>i.p===l.dataset.dl);const a=document.createElement('a');
-  a.href=it.d||URL.createObjectURL(new Blob(['File simulasi: '+it.p]));a.download=it.p.split('/').pop();a.click()}
+  a.href=it.u||it.d||URL.createObjectURL(new Blob(['File simulasi: '+it.p]));a.download=it.p.split('/').pop();document.body.appendChild(a);a.click();a.remove()}
 });
-$('nb').onclick=()=>{
- let n=prompt?null:null;
- const name=window.__nm||'';
- const base='bucket-';let i=1;while(D[base+i])i++;
- const v=$('q');
- D[base+i]=[];cur=base+i;path='';save();toast('Bucket dibuat: '+cur);render();
+$('nb').onclick=async()=>{
+ const base='bucket-';let i=1;while(D[base+i])i++;const name=base+i;
+ if(MODE==='server'&&!await guard(()=>api('POST',name+'/.keep')))return;
+ D[name]=[];cur=name;path='';save();toast('Bucket dibuat: '+name);render();
 };
-$('db').onclick=()=>{
+$('db').onclick=async()=>{
  if(!cur)return;
  if(!armed){armed=true;render();setTimeout(()=>{armed=false;render()},3000);return}
- delete D[cur];armed=false;cur=Object.keys(D)[0]||'';path='';save();toast('Bucket dihapus');render();
+ armed=false;
+ if(MODE==='server'&&!await guard(()=>api('DELETE',cur+'/'))){render();return}
+ delete D[cur];cur=Object.keys(D)[0]||'';path='';save();toast('Bucket dihapus');render();
 };
-$('nf').onclick=()=>{
+$('nf').onclick=async()=>{
  if(!cur)return;
  const n=$('q').value.trim().replace(/[^\w-]/g,'_');
  if(!n){toast('Ketik nama folder di kolom cari, lalu klik Folder baru');return}
  const p=path+n+'/';
  if(D[cur].some(i=>i.p===p)){toast('Folder sudah ada');return}
+ if(MODE==='server'&&!await guard(()=>api('POST',cur+'/'+p+'.keep')))return;
  D[cur].push({p,s:0});$('q').value='';save();toast('Folder dibuat: '+n);render();
 };
 $('up').onclick=()=>cur?$('fi').click():toast('Buat bucket dulu');
 const OK=/\.(pdf|docx|xlsx|jpe?g)$/i;
 function add(list){
  if(!cur)return;
+ const b=cur;
  [...list].forEach(f=>{
   if(!OK.test(f.name)){toast('Format ditolak: '+f.name+' (hanya PDF, DOCX, XLSX, JPG)');return}
-  const p=path+f.name;
-  const put=d=>{D[cur]=D[cur].filter(i=>i.p!==p);D[cur].push({p,s:f.size,d});save();render();toast('Terunggah: '+f.name)};
-  if(f.size<400000){const r=new FileReader();r.onload=()=>put(r.result);r.readAsDataURL(f)}else put(null);
+  const name=f.name.replace(/[^A-Za-z0-9._()\- ]/g,'_');
+  const p=path+name;
+  const put=(d,u)=>{D[b]=(D[b]||[]).filter(i=>i.p!==p);D[b].push({p,s:f.size,d,u});save();render();toast('Terunggah: '+name)};
+  if(MODE==='server'){
+   if(f.size>MAXB){toast('File terlalu besar: '+name+' (maks. 4 MB)');return}
+   toast('Mengunggah: '+name+'...');
+   api('POST',b+'/'+p,f).then(r=>put(null,r.url)).catch(e=>toast('Gagal mengunggah: '+e.message));
+  }else if(f.size<400000){const r=new FileReader();r.onload=()=>put(r.result);r.readAsDataURL(f)}else put(null);
  });
 }
 $('fi').onchange=e=>{add(e.target.files);e.target.value=''};
@@ -155,7 +206,7 @@ const dz=document.querySelector('main');
 ['dragleave','drop'].forEach(t=>dz.addEventListener(t,e=>{e.preventDefault();$('dz').classList.remove('over')}));
 dz.addEventListener('drop',e=>add(e.dataTransfer.files));
 $('q').oninput=render;
-render();
+boot();
 </script>
 </body>
 </html>
